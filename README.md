@@ -1,36 +1,87 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Warmbox — Mailbox Order Manager
 
-## Getting Started
+**Demo video:** not recorded yet. Use the [2–3 minute demo runbook](docs/demo-script.md) to record it.
 
-First, run the development server:
+Internal mailbox ordering tool built with Next.js App Router, strict TypeScript, PostgreSQL and Prisma. Customer accounts can create and track their own orders; admins can review all orders, inspect the audit trail and retry failed provisioning.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## Requirements
+
+- Node.js 22.12 or later
+- Docker Desktop / Docker Engine with Compose
+- npm
+
+## Run from a clean clone
+
+1. Copy the environment template and set a private session secret of at least 32 characters.
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+   macOS/Linux: `cp .env.example .env`.
+
+2. Start PostgreSQL and install packages.
+
+   ```sh
+   docker compose up -d postgres
+   npm ci
+   ```
+
+3. Generate Prisma Client, apply the checked-in migration, and seed demo accounts.
+
+   ```sh
+   npm run db:generate
+   npm run db:deploy
+   npm run db:seed
+   ```
+
+4. Start the web app in one terminal.
+
+   ```sh
+   npm run dev
+   ```
+
+   Open [http://localhost:3000](http://localhost:3000).
+
+5. Start the worker in a second terminal when you want queued orders processed.
+
+   ```sh
+   npm run worker
+   ```
+
+The worker drains the currently pending queue and exits. Run it again after an admin retry or new customer order. Each provider call waits 1.5 seconds and has a 20% random failure chance.
+
+## Demo accounts
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Customer | `customer@warmbox.test` | `Customer123!` |
+| Admin | `admin@warmbox.test` | `Admin123!` |
+
+These are local demo credentials only. Do not use them in a deployed environment.
+
+## Tests and checks
+
+```sh
+npm test                 # state machine unit tests
+npm run test:integration # PostgreSQL order creation/idempotency test
+npm run lint
+npx tsc --noEmit
+npm run build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The integration test uses the configured PostgreSQL database and removes its test user and orders when it finishes. Docker must be running first.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Design notes
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the patterns and trade-offs, and [docs/AI_WORKLOG.md](docs/AI_WORKLOG.md) for the actual tool history and time spent.
 
-## Learn More
+## Known limitations
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Google and Microsoft are mock providers. No real mailbox is created.
+- Failure probability is per mailbox call. Large orders are more likely to contain at least one failed mailbox; all mailboxes are attempted before the order is marked `FAILED`.
+- A worker crash after claiming an order can leave it in `PROVISIONING`. There is no lease timeout or automated recovery job yet.
+- Mailboxes are processed sequentially. A 50-mailbox order can take about 75 seconds.
+- Sessions are signed 12-hour cookies. There is no password reset, rate limiting, invitation flow or user administration screen.
+- The demo video and GitHub sharing are still outstanding. The video runbook is in [docs/demo-script.md](docs/demo-script.md); this workspace has no remote repository configured.
+- The local Docker engine was not running during implementation, so the PostgreSQL migration and integration test could not be exercised here. Unit tests, lint, TypeScript and production build passed.
